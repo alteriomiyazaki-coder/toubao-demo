@@ -43,10 +43,10 @@
 @media(min-width:811px) and (max-width:1150px){.steps.expandedSteps{grid-template-columns:repeat(6,minmax(0,1fr))}.expandedSteps button:nth-child(6):after{display:none}}
 .clipLine summary{color:var(--b);cursor:pointer}.clipLine div>a.sheetgo{display:inline-block;padding:4px 0}
 
-.wordCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:14px;margin-top:20px}
+.wordCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:14px;margin-top:20px}
 .wordCards article{background:#f7f9ff;border:1px solid #e1e8fb;padding:18px;border-radius:12px;overflow-wrap:anywhere}
 .wordCards article b{font-size:18px;color:#21345a}.wordCards article .row{margin-top:16px}
-.ruleFields{margin:14px 0;gap:18px}.ruleFields label{font-weight:600}.ruleFields input{width:95px}
+.ruleFields{margin:14px 0;gap:18px}.ruleFields label{font-weight:600}.ruleFields input{width:84px}.ruleFields label{white-space:nowrap}.wordCards form{border-bottom:1px solid #e1e8fb;padding-bottom:16px}
 #compass{margin-bottom:16px}.wordTag{color:#2556db;background:#edf3ff;padding:5px 9px;max-width:175px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wordTag.missing{color:#6a7a95;background:#f4f6fa}#sourceFilter{max-width:180px}
 
@@ -476,12 +476,36 @@ function productMetrics(){
  return `<section class="panel metrics" id="opsMetrics">${[['采集记录',n,'本次新增 '+(products.newRows||[]).length+' 行'],['已标注',done,'完成率 '+pct(done,n)],['新增自动沿用',(products.autoRows||[]).length,'仅统计本次新增行'],['待人工补标',missing,missing?'含新商品及标注冲突':'本轮已完成']].map(([name,num,sub],i)=>`<div class="metric"><span class="muted">${name}</span><span class="ico" style="color:${['#3159eb','#07836e','#7551cd','#bd730d'][i]};background:#f5f7fc">${icon(i)}</span><b>${num}</b><small>${sub}</small></div>`).join('')}</section>`
 }
 let wordFilter='',settingsBusy=false
+const ruleDrafts=new Map()
+function ruleFor(word){
+ const {rules,period,top}=products.search
+ return word!==undefined&&rules&&Object.hasOwn(rules,word)?rules[word]:{period,top}
+}
 function keywordView(){
- const {words,period,top}=products.search
+ const {words}=products.search
  return `<div class="tools spread wrap"><h2>01　关键词库</h2>${flowLink(2,'商品ID采集 →')}</div>
- <section class="panel pad"><div class="spread wrap"><div><h2>采集关键词　<span class="count">${words.length} 个</span></h2><small>编辑或移除关键词不会改动历史来源。当前规则为 ${esc(period)} · 每词 TOP ${top} 行。</small></div>
+ <section class="panel pad"><div class="spread wrap"><div><h2>采集关键词　<span class="count">${words.length} 个</span></h2><small>每个关键词独立设置罗盘搜索规则。暂未连接实时抓取，修改不影响历史记录。</small></div>
  <form class="row wrap" onsubmit="event.preventDefault();addKeyword()"><input id="newWord" class="search" maxlength="100" aria-label="新增关键词" placeholder="输入采集关键词" required><button class="blue" type="submit">＋ 添加关键词</button></form></div>
- <div class="wordCards">${words.map((word,i)=>`<article><div class="spread wrap"><b>${esc(word)}</b><small>${products.rows.filter(r=>r[9]===word).length} 条来源记录</small></div><div class="row">${btn('查看商品',`showKeyword(${i})`,'link')}${btn('编辑',`editWord(${i})`,'bare')}${btn('移除',`editWord(${i},true)`,'bare')}</div></article>`).join('')||'<p>请先添加关键词。</p>'}</div></section>`
+ <div id="compass" class="wordCards" ${ruleDrafts.size?'data-dirty="1"':''}>${words.map((word,i)=>{
+ const {period,top}=ruleDrafts.get(word)??ruleFor(word)
+ return `<article><div class="spread wrap"><b>${esc(word)}</b><small>${products.rows.filter(r=>r[9]===word).length} 条来源记录</small></div>
+ <form onsubmit="event.preventDefault();saveCompass(${i})">
+ <div class="row wrap ruleFields"><label>抓取时间 <select id="period-${i}" onchange="draftRule(${i})">${['实时','近1天','近7天','近30天'].map(x=>opt(x,x,period)).join('')}</select></label>
+ <label>抓取排名 TOP <input id="topRows-${i}" type="number" min="1" step="1" required value="${esc(String(top))}" oninput="draftRule(${i})"> 行</label></div>
+ <div class="row wrap"><button class="blue" type="submit">保存规则</button><button class="link" type="button" onclick="copyRules(${i})">复制采集要求</button><small id="dirty-${i}">${ruleDrafts.has(word)?'未保存':''}</small></div></form>
+ <div class="row wrap">${btn('查看商品',`showKeyword(${i})`,'link')}${btn('编辑',`editWord(${i})`,'bare')}${btn('移除',`editWord(${i},true)`,'bare')}</div></article>`
+ }).join('')||'<p>请先添加关键词。</p>'}</div>${words.length?btn('复制全部采集要求','copyRules()','link'):''}</section>`
+}
+function draftRule(i){
+ const word=products.search.words[i],period=$('period-'+i).value,top=$('topRows-'+i).value,saved=ruleFor(word)
+ if(period===saved.period&&Number(top)===saved.top)ruleDrafts.delete(word)
+ else ruleDrafts.set(word,{period,top})
+ $('dirty-'+i).textContent=ruleDrafts.has(word)?'未保存':''
+ $('compass').dataset.dirty=ruleDrafts.size?'1':''
+}
+function wordSettings(words,override=new Map()){
+ const rules=Object.fromEntries(words.map(w=>[w,override.get(w)??ruleFor(w)]))
+ return {...products.search,words,rules}
 }
 function showKeyword(i){
  wordFilter=products.search.words[i];opsFilter=opsQuery='';nextAction(2)
@@ -489,33 +513,32 @@ function showKeyword(i){
 function addKeyword(i=-1){
  const words=products.search.words.slice(),word=$(i===-1?'newWord':'editWord').value.trim()
  if(!word||words.some((w,k)=>k!==i&&w.toLowerCase()===word.toLowerCase()))return notify('请输入非空且不重复的关键词')
+ const previous=words[i]
  if(i===-1)words.push(word);else words[i]=word
- saveSetting({search:{...products.search,words}},'关键词已保存')
+ saveSetting({search:wordSettings(words,new Map([[word,ruleFor(previous)]]))},'关键词已保存')
 }
 function editWord(i,remove=false){
+ if(ruleDrafts.has(products.search.words[i]))return notify('请先保存该关键词的规则')
  const word=esc(products.search.words[i])
  modal(remove?'移除关键词':'编辑关键词',remove?`<p>移除「${word}」？已有商品的来源记录会保留。</p>`:`<input id="editWord" class="search" maxlength="100" aria-label="编辑关键词" value="${word}">`,cancel()+btn(remove?'确认移除':'保存',remove?`removeWord(${i})`:`addKeyword(${i})`,'blue'))
 }
 function removeWord(i){
- saveSetting({search:{...products.search,words:products.search.words.filter((_,k)=>k!==i)}},'已移除关键词')
+ saveSetting({search:wordSettings(products.search.words.filter((_,k)=>k!==i))},'已移除关键词')
 }
-function searchRules(){
- const {period,top,words}=products.search
- return `<form id="compass" class="panel pad" onsubmit="event.preventDefault();saveCompass()"><div class="spread wrap"><h2>罗盘搜索规则设置</h2>${flowLink(1,'维护关键词库')}</div>
- <div class="row wrap ruleFields"><label>抓取时间　<select id="period" onchange="this.form.dataset.dirty='1'">${['实时','近1天','近7天','近30天'].map(x=>opt(x,x,period)).join('')}</select></label>
- <label>抓取排名　TOP <input id="topRows" type="number" min="1" step="1" required value="${top}" oninput="this.form.dataset.dirty='1'"> 行</label><button class="blue" type="submit">保存规则</button><button class="link" type="button" onclick="copyRules()">复制采集要求</button></div>
- <small>${words.length} 个关键词，每词独立取榜。规则供罗盘采集使用，未连接实时抓取，已同步记录不受影响。</small></form>`
-}
-function saveCompass(){
- const top=Number($('topRows').value)
+function saveCompass(i){
+ const {words}=products.search,word=words[i],draft=ruleDrafts.get(word)
+ if(!draft)return notify('规则没有变化')
+ const top=Number(draft.top)
  if(!Number.isSafeInteger(top)||top<1)return notify('TOP 行数须为正整数')
- saveSetting({search:{...products.search,period:$('period').value,top}},'搜索规则已保存')
+ const search=wordSettings(words,new Map([[word,{period:draft.period,top}]]))
+ saveSetting({search},'搜索规则已保存',()=>{if(ruleDrafts.get(word)===draft)ruleDrafts.delete(word)})
 }
-async function copyRules(){
- const {period,top,words}=products.search
- if($('compass').dataset.dirty)return notify('请先保存规则')
+async function copyRules(i){
+ const words=i===undefined?products.search.words:[products.search.words[i]]
+ if(words.some(w=>ruleDrafts.has(w)))return notify('请先保存待复制的规则')
  if(!words.length)return notify('请先添加关键词')
- const text=`罗盘按以下关键词逐个搜索，抓取时间为${period}，每词取前 ${top} 行。每行填写实际搜索词到「关键词」列。同一商品 ID 命中不同关键词时分别保留。\n${words.join('\n')}`
+ const lines=words.map(w=>{const {period,top}=ruleFor(w);return `「${w}」 · ${period} · TOP ${top} 行`})
+ const text=`罗盘按以下关键词逐个搜索。每行填写实际搜索词到「关键词」列。同一商品 ID 命中不同关键词时分别保留。\n${lines.join('\n')}`
  try{await navigator.clipboard.writeText(text);notify('已复制采集要求')}catch{modal('采集要求',`<pre style="white-space:pre-wrap">${esc(text)}</pre>`,cancel())}
 }
 function sourceDialog(i){
@@ -523,7 +546,7 @@ function sourceDialog(i){
  const row=products.rows[i]
  modal('补充来源关键词',`<p>第 ${i+1} 行 · 商品 ${esc(row[0])}</p><select id="rowWord" aria-label="来源关键词">${opt('','未记录',row[9])}${products.search.words.map(w=>opt(w,w,row[9])).join('')}</select><p>只修改这一行。同一 ID 可以来自不同关键词。同步时以飞书提供的来源为准。</p>`,cancel()+btn('保存来源',`saveSetting({index:${i},id:'${row[0]}',word:$('rowWord').value},'已保存来源')`,'blue'))
 }
-async function saveSetting(patch,message){
+async function saveSetting(patch,message,onSaved){
  if(settingsBusy||opsBusy)return notify('正在保存，请稍候')
  if(opsDraft.size&&!patch.search)return notify('请先保存商品标注')
  settingsBusy=true
@@ -532,6 +555,8 @@ async function saveSetting(patch,message){
  if(!r.ok&&r.status!==409)throw Error()
  const data=await r.json()
  if(dlg.open)dlg.close()
+ if(r.ok)onSaved?.()
+ for(const w of ruleDrafts.keys())if(!data.search.words.includes(w))ruleDrafts.delete(w)
  if(wordFilter&&!data.search.words.includes(wordFilter)&&!data.rows.some(x=>x[9]===wordFilter))wordFilter=''
  applyProducts({...data,endpoint:products.endpoint})
  notify(r.ok?message:'数据已变化，请核对后重试')
@@ -600,8 +625,7 @@ async function submitBatch(){
 }
 
 function productView(){
- return `<div class="tools heading"><h2>02　商品ID采集</h2></div>
- ${searchRules()}
+ return `<div class="tools heading"><h2>02　商品ID采集</h2>${flowLink(1,'关键词与规则')}</div>
  <section class="panel pad ops" id="sheetAnchor">
  <div class="spread wrap"><div><h2>商品标注</h2><small id="opsTime"></small></div><div class="row wrap"><a class="sheetgo" href="https://qnyspu28uo.feishu.cn/wiki/IlDFwRfxsiwfHDk2QbIc5bV7nRh" target="_blank" rel="noopener noreferrer">打开飞书原表 ↗</a></div></div>
  <div class="opsHint">每天 11:30 同步飞书商品和来源关键词。勾选行可批量设置，勾选表头可全选筛选结果。标注保存在系统内，团队共享，不回写飞书。重复 ID 逐行保留。新增行按商品 ID 沿用历史标注，未匹配请补标。手动改标会同步同 ID 的所有行。标注为 3 的商品自动跳过查重和后续生产。</div>
@@ -678,7 +702,7 @@ async function saveMarks(){
 }
 function settingsDirty(){return pickedRows.size||settingsBusy||dlg.open||$('compass')?.dataset?.dirty||$('newWord')?.value}
 async function fetchProducts(){
- if(opsBusy||opsDraft.size||settingsDirty())return
+ if(opsBusy||opsDraft.size||ruleDrafts.size||settingsDirty())return
  const start=products
  let next=start,online=false
  if(location.protocol==='https:'){
@@ -691,14 +715,14 @@ async function fetchProducts(){
   const r=await fetch(next.endpoint+'/products',{cache:'no-store',signal:AbortSignal.timeout(8000)})
   if(r.ok){next={...await r.json(),endpoint:next.endpoint};online=true}
  }catch{}
- if(opsBusy||opsDraft.size||settingsDirty()||products!==start)return
+ if(opsBusy||opsDraft.size||ruleDrafts.size||settingsDirty()||products!==start)return
  opsOnline=online
  if(next.rows&&next.time>=products.time&&(next.revision||0)>=(products.revision||0)&&JSON.stringify(products)!==JSON.stringify(next)){
   opsMsg='';applyProducts(next)
  }else updateOps()
 }
 
-window.addEventListener('beforeunload',e=>{if(opsDraft.size||opsBusy||settingsBusy||$('compass')?.dataset.dirty||$('newWord')?.value){e.preventDefault();e.returnValue=''}})
+window.addEventListener('beforeunload',e=>{if(opsDraft.size||opsBusy||settingsBusy||ruleDrafts.size||$('newWord')?.value){e.preventDefault();e.returnValue=''}})
 render()
 fetchProducts()
 setInterval(()=>{if(!document.hidden&&view===0&&isSample()&&!opsBusy&&!opsDraft.size&&!dlg.open)fetchProducts()},30000)
